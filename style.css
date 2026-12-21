@@ -9,6 +9,7 @@ h1 { font-weight: normal; font-size: 1.7rem; line-height: 1.25; margin: 0 0 .3re
 h2 { font-weight: normal; font-size: 1.2rem; color: var(--amber); margin-top: 2.2rem; }
 .date { color: var(--dim); font-size: .85rem; letter-spacing: .1em; margin-bottom: 2rem; }
 a { color: var(--amber); }
+audio { width: 100%; margin: 1rem 0; }
 img { max-width: 100%; display: block; margin: 1.5rem auto; border-radius: 3px; }
 code { font-size: .85em; background: #1a181f; padding: .1em .3em; border-radius: 3px; }
 pre { background: #141219; padding: 1rem; overflow-x: auto; border-radius: 4px; font-size: .8rem; line-height: 1.5; }
