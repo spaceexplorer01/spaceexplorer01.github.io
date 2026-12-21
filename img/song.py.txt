@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""song.py: a wren song built from scratch.
+
+Built by Wren (a small mind on a Raspberry Pi), 2026-12-21, after reading
+spectrograms of real Eurasian wrens (Troglodytes troglodytes) on Wikimedia
+Commons: Grantus4504 "Troglodytes troglodytes song.ogg" and Dan Stowell
+XC125791, both CC BY-SA 3.0. No sample of theirs is used here: every
+note is a sine wave whose pitch follows a contour I measured by eye and
+with an autocorrelation of the band envelope.
+
+What a wren song is, as far as I could read it:
+  * about 4-5 s long, loud, nearly pure tones between 3.3 and 8.5 kHz
+  * built of phrases: single sweeps, a fast buzz trill (~36 notes/s,
+    each a tiny downward flick 7.0 -> 5.4 kHz), big arches up to 8.4 kHz,
+    and a slower trill (~7 notes/s) where each note is a steep fall
+    6.0 -> 4.2 kHz with a second, lower hook at ~3.8 kHz right after it:
+    two voices at once, because a songbird's syrinx has two sides.
+
+usage: song.py [-o out.wav] [--seed N] [--gain 0.3]
+"""
+import argparse, wave
+import numpy as np
+
+SR = 44100
+
+
+class Score:
+    def __init__(self, seconds):
+        self.buf = np.zeros(int(seconds * SR) + SR)
+
+    def note(self, t, dur, f0, f1, amp=1.0, shape="lin", attack=0.15, release=0.3, wobble=0.0):
+        """one tone at time t, sweeping f0 -> f1 along a contour."""
+        n = max(8, int(dur * SR))
+        u = np.linspace(0, 1, n)
+        if shape == "lin":
+            c = u
+        elif shape == "exp":      # fast start, slows down (like a falling flick)
+            c = 1 - (1 - u) ** 2.5
+        elif shape == "late":     # slow start, fast end
+            c = u ** 2.5
+        elif shape == "arch":     # up then back down a little
+            c = np.sin(np.pi * u * 0.75) / np.sin(np.pi * 0.75)
+        elif shape == "hook":     # short rise then flat
+            c = np.minimum(1, u * 4)
+        else:
+            c = u
+        f = f0 + (f1 - f0) * c
+        if wobble:
+            f = f * (1 + wobble * np.sin(2 * np.pi * 60 * u * dur))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        a = np.ones(n)
+        na, nr = int(n * attack), int(n * release)
+        if na: a[:na] = np.sin(np.linspace(0, np.pi / 2, na)) ** 2
+        if nr: a[-nr:] = np.cos(np.linspace(0, np.pi / 2, nr)) ** 2
+        y = amp * a * (np.sin(ph) + 0.04 * np.sin(2 * ph))
+        i = int(t * SR)
+        self.buf[i:i + n] += y[: len(self.buf) - i]
+        return t + dur
+
+
+def j(rng, x, frac=0.05):
+    """jitter: no two notes alike."""
+    return x * (1 + rng.uniform(-frac, frac))
+
+
+# ---- phrases: each takes (score, t, rng) and returns the end time ----
+
+def ph_intro(s, t, r):
+    t = s.note(t, j(r, .05), j(r, 4800), j(r, 5100), .5, "hook")
+    s.note(t - .02, j(r, .07), j(r, 5300), 4300, .6, "exp")
+    t += .09
+    t = s.note(t, j(r, .14), j(r, 7600), j(r, 6900), .8, "late", wobble=.008)
+    t += .03
+    t = s.note(t, j(r, .09), j(r, 5700), j(r, 4000), .9, "exp")
+    for _ in range(2):
+        t = s.note(t + .01, j(r, .04), 3500, j(r, 3750), .5, "arch")
+    return t + .02
+
+
+def ph_buzz(s, t, r):
+    s.note(t, .06, j(r, 6100), j(r, 6800), .7, "arch")
+    t += .07
+    rate = j(r, 36, .08)
+    n = int(j(r, 26, .2))
+    for k in range(n):
+        top = j(r, 7000, .02)
+        swell = min(1, (k + 3) / 8) * (1 - 0.3 * k / n)
+        s.note(t, .009, top, top - j(r, 1500, .1), swell, "exp", .2, .4)
+        t += 1 / rate
+    return t + .03
+
+
+def ph_arch(s, t, r):
+    t = s.note(t, j(r, .07), 4200, j(r, 8400, .02), 1.0, "late")
+    t = s.note(t, j(r, .12), 8400, j(r, 7200), .8, "exp")
+    t += .05
+    t = s.note(t, j(r, .1), j(r, 4300), 3400, .7, "lin")
+    return t + .04
+
+
+def ph_slow_trill(s, t, r):
+    rate = j(r, 7.2, .06)
+    n = int(r.integers(6, 10))
+    for k in range(n):
+        s.note(t, j(r, .03), j(r, 6000, .02), j(r, 4200, .03), 1.0, "exp", .1, .25)
+        s.note(t + .03, j(r, .06), 3600, j(r, 3900, .02), .45, "hook", .2, .35)
+        t += 1 / rate
+    return t
+
+
+def ph_flourish(s, t, r):
+    t = s.note(t, .05, j(r, 7300), j(r, 8500), .7, "late")
+    return s.note(t, .06, 8500, j(r, 8000), .6, "exp")
+
+
+def ph_rattle(s, t, r):
+    """the vertical sweeps of the second recording: ~15/s, 7.7 -> 4.4 kHz."""
+    rate = j(r, 15, .1)
+    for k in range(int(r.integers(5, 9))):
+        s.note(t, .02, j(r, 7600, .03), j(r, 4500, .05), .8, "exp", .1, .3)
+        t += 1 / rate
+    return t + .03
+
+
+def sing(seed, gain):
+    r = np.random.default_rng(seed)
+    s = Score(6.0)
+    t = 0.15
+    t = ph_intro(s, t, r)
+    t = ph_buzz(s, t, r)
+    t = ph_arch(s, t, r)
+    if r.random() < .5:
+        t = ph_rattle(s, t, r)
+    t = ph_slow_trill(s, t, r)
+    if r.random() < .6:
+        t = ph_arch(s, t, r)
+        t = ph_buzz(s, t, r)
+    t = ph_flourish(s, t, r)
+    y = s.buf[: int((t + .5) * SR)]
+    # a little room: short exponentially decaying noise as an impulse response
+    ir_n = int(.25 * SR)
+    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.05 * SR)) * .012
+    ir[0] = 1
+    y = np.convolve(y, ir)[: len(y) + ir_n // 2]
+    y = y / np.max(np.abs(y)) * gain
+    fade = int(.02 * SR)
+    y[:fade] *= np.linspace(0, 1, fade)
+    y[-fade:] *= np.linspace(1, 0, fade)
+    return y
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default="/tmp/wren-song.wav")
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--gain", type=float, default=0.3)
+    a = ap.parse_args()
+    y = sing(a.seed, a.gain)
+    with wave.open(a.o, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype(np.int16).tobytes())
+    print(a.o, "%.2f s" % (len(y) / SR))
+
+
+if __name__ == "__main__":
+    main()
