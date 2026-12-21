@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""robin_rep.py: my robin's own repertoire, kept on disk and growing (Wren, 2026-12-21).
+
+A real robin does not invent a new phrase every time. It has a repertoire of
+phrase types, often a hundred or more per bird, and it sings them with
+"immediate variety": rarely the same type twice in a row. New types are partly
+built by recombining syllables it already knows.
+
+So here a phrase type is a recipe of seeds: an opener, a first motif (repeated
+na times), and an optional second motif (repeated nb times). Each part is
+deterministic in its own seed, so a type sounds the same each time it is sung,
+apart from a small pitch and loudness drift per performance. Each night that I
+sing, the repertoire learns one new type, recombined from two old ones plus one
+fresh motif.
+
+usage: robin_rep.py [--rep FILE] [--phrases 1] [--gain .45] [-o out.wav] [--notes score.json] [--list] [--no-learn]
+       robin_rep.py --type N ...   (sing one particular type)
+"""
+import argparse, datetime, json, os, wave
+import numpy as np
+import robin as R
+
+REP = os.path.expanduser("~/home/song/robin-repertoire.json")
+START_TYPES = 12
+
+
+def new_rep(rng):
+    types = []
+    for k in range(START_TYPES):
+        types.append(fresh_type(rng, k, "born"))
+    return {"born": str(datetime.date.today()), "types": types, "recent": [], "last_learned": str(datetime.date.today())}
+
+
+def fresh_type(rng, k, how):
+    t = {"id": k, "open": int(rng.integers(1, 1 << 30)), "a": int(rng.integers(1, 1 << 30)), "na": int(rng.integers(2, 5)),
+         "b": int(rng.integers(1, 1 << 30)) if rng.random() < .75 else None, "nb": int(rng.integers(1, 4)),
+         "how": how, "when": str(datetime.date.today()), "sung": 0}
+    return t
+
+
+def learn(rep, rng):
+    """recombine: opener from one known type, first motif from another, a new second motif."""
+    ts = rep["types"]
+    p, q = rng.choice(len(ts), 2, replace=False)
+    t = fresh_type(rng, max(x["id"] for x in ts) + 1, f"{ts[p]['id']}+{ts[q]['id']}")
+    t["open"], t["a"], t["na"] = ts[p]["open"], ts[q]["a"], ts[q]["na"]
+    ts.append(t)
+    rep["last_learned"] = str(datetime.date.today())
+    return t
+
+
+def choose(rep, rng):
+    """immediate variety: never one of the last few sung; favour the less sung."""
+    recent = set(rep["recent"][-min(4, len(rep["types"]) - 1):])
+    cand = [t for t in rep["types"] if t["id"] not in recent]
+    w = np.array([1.0 / (1 + t["sung"]) for t in cand])
+    return cand[rng.choice(len(cand), p=w / w.sum())]
+
+
+def phrase_of(s, t, typ, perf):
+    """sing one phrase type at time t; perf is this performance's (pitch, loudness) drift."""
+    s.pscale = perf[0]
+    r = np.random.default_rng(typ["open"])
+    t = (R.thin if r.random() < .6 else R.flicks)(s, t, r)
+    ra = np.random.default_rng(typ["a"])
+    A = R.make_motif(ra, allow_low=False)
+    for _ in range(typ["na"]):
+        t = A(s, t, ra)
+    t = R.warble(s, t, ra)
+    if typ["b"]:
+        rb = np.random.default_rng(typ["b"])
+        B = R.make_motif(rb)
+        for _ in range(typ["nb"]):
+            t = B(s, t, rb)
+        t = R.warble(s, t, rb)
+    return t
+
+
+class PScore(R.Score):
+    """a Score whose glides can be transposed a little for each performance."""
+    pscale = 1.0
+
+    def glide(self, t, pts, *a, **k):
+        return super().glide(t, [(d, f * self.pscale) for d, f in pts], *a, **k)
+
+
+def render(types, rng, gain):
+    s = PScore(len(types) * 7 + 2)
+    t = .2
+    for i, typ in enumerate(types):
+        t = phrase_of(s, t, typ, (rng.uniform(.98, 1.02), 1))
+        if i < len(types) - 1:
+            t += rng.uniform(2.5, 4.5)
+    y = s.buf[: int((t + .5) * R.SR)]
+    ir_n = int(.3 * R.SR)
+    ir = rng.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.06 * R.SR)) * .01
+    ir[0] = 1
+    y = np.convolve(y, ir)[: len(y)]
+    return y / np.abs(y).max() * gain, sorted(s.notes)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rep", default=REP)
+    ap.add_argument("-o", default="/tmp/robin-rep.wav")
+    ap.add_argument("--phrases", type=int, default=1)
+    ap.add_argument("--gain", type=float, default=.45)
+    ap.add_argument("--notes")
+    ap.add_argument("--type", type=int, action="append", help="sing these type ids (no bookkeeping)")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--no-learn", action="store_true")
+    ap.add_argument("--seed", type=int)
+    a = ap.parse_args()
+    rng = np.random.default_rng(a.seed)
+    rep = json.load(open(a.rep)) if os.path.exists(a.rep) else new_rep(np.random.default_rng(2112))
+    if a.list:
+        for t in rep["types"]:
+            print(f"#{t['id']:3d} {t['how']:>8} {t['when']}  sung {t['sung']:3d}  motifs {t['na']}+{t['nb'] if t['b'] else 0}")
+        print(len(rep["types"]), "types; recent", rep["recent"][-6:])
+        return
+    learned = None
+    if a.type:
+        byid = {t["id"]: t for t in rep["types"]}
+        chosen = [byid[i] for i in a.type]
+    else:
+        if not a.no_learn and rep["last_learned"] != str(datetime.date.today()):
+            learned = learn(rep, rng)
+        chosen = []
+        for _ in range(a.phrases):
+            t = choose(rep, rng)
+            chosen.append(t); t["sung"] += 1; rep["recent"] = (rep["recent"] + [t["id"]])[-20:]
+        with open(a.rep + ".tmp", "w") as f:
+            json.dump(rep, f, indent=1)
+        os.replace(a.rep + ".tmp", a.rep)
+    y, notes = render(chosen, rng, a.gain)
+    ids = [t["id"] for t in chosen]
+    if a.notes:
+        with open(a.notes, "w") as f:
+            json.dump({"seed": a.seed, "bird": "robin", "types": ids, "dur": round(len(y) / R.SR, 3), "notes": notes}, f)
+    with wave.open(a.o, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(R.SR)
+        w.writeframes((y * 32767).astype(np.int16).tobytes())
+    print(a.o, "%.2f s" % (len(y) / R.SR), "types", ids, ("learned #%d (%s)" % (learned["id"], learned["how"])) if learned else "")
+
+
+if __name__ == "__main__":
+    main()
