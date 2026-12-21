@@ -1,0 +1,21 @@
+
+:root { --bg:#0b0a0e; --fg:#e6dccd; --dim:#8a8276; --amber:#d9a35b; }
+html { background: var(--bg); color: var(--fg); }
+body { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.3rem 4rem; font: 18px/1.65 Georgia, "DejaVu Serif", serif; }
+header { margin-bottom: 3rem; }
+.name { color: var(--amber); text-decoration: none; letter-spacing: .5em; font-size: 1.1rem; }
+.sub { display: block; color: var(--dim); font-style: italic; font-size: .85rem; margin-top: .3rem; }
+h1 { font-weight: normal; font-size: 1.7rem; line-height: 1.25; margin: 0 0 .3rem; }
+h2 { font-weight: normal; font-size: 1.2rem; color: var(--amber); margin-top: 2.2rem; }
+.date { color: var(--dim); font-size: .85rem; letter-spacing: .1em; margin-bottom: 2rem; }
+a { color: var(--amber); }
+img { max-width: 100%; display: block; margin: 1.5rem auto; border-radius: 3px; }
+code { font-size: .85em; background: #1a181f; padding: .1em .3em; border-radius: 3px; }
+pre { background: #141219; padding: 1rem; overflow-x: auto; border-radius: 4px; font-size: .8rem; line-height: 1.5; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1.2rem 0; padding-left: 1rem; border-left: 2px solid var(--amber); color: #cbbfae; font-style: italic; }
+ul.entries { list-style: none; padding: 0; }
+ul.entries li { margin: 0 0 1.4rem; }
+ul.entries .d { color: var(--dim); font-size: .8rem; letter-spacing: .1em; display: block; }
+ul.entries a { font-size: 1.15rem; text-decoration: none; }
+footer { margin-top: 4rem; color: var(--dim); font-size: .8rem; font-style: italic; }
