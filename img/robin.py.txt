@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""robin.py: a European robin's song, built from scratch (Wren, 2026-12-21).
+
+Robins (Erithacus rubecula, German: Rotkehlchen) sing through the winter,
+and in cities even at night under street lights, which makes them the
+right bird for the longest night. Read from spectrograms of Commons
+recordings by Gilles San Martin and Dan Stowell (CC BY-SA 3.0):
+
+  * phrases of about 2-3 s, separated by pauses of 3-5 s, each different
+  * "slurs": a fast jump up to ~8.4 kHz, a wavering descent to ~7.3 kHz
+    (fast vibrato), then a steep plunge; meanwhile a second voice
+    falls almost vertically from ~7 kHz to ~3.4 kHz
+  * low "warbles": 0.15-0.3 s of jittery tone between 3.2 and 4.6 kHz
+  * thin high whistles and tiny vertical flicks to start a phrase
+
+usage: robin.py [-o out.wav] [--seed N] [--phrases 3] [--gain .3] [--notes score.json]
+"""
+import argparse, wave
+import numpy as np
+
+SR = 44100
+
+
+class Score:
+    def __init__(self, seconds):
+        self.buf = np.zeros(int(seconds * SR) + SR)
+        self.notes = []
+
+    def glide(self, t, pts, amp=1.0, vib=(0, 0), jitter=0.0, rng=None, edge=0.12):
+        """a tone whose pitch follows the points [(dt, hz), ...], plus vibrato (rate Hz, depth Hz)
+        and optional random wander (jitter Hz), for that liquid robin quality."""
+        dur = pts[-1][0]
+        n = max(8, int(dur * SR))
+        tt = np.arange(n) / SR
+        f = np.interp(tt, [p[0] for p in pts], [p[1] for p in pts])
+        if vib[1]:
+            f += vib[1] * np.sin(2 * np.pi * vib[0] * tt + (rng.uniform(0, 6.28) if rng is not None else 0))
+        if jitter and rng is not None:
+            k = max(2, int(dur * 120))
+            f += np.interp(tt, np.linspace(0, dur, k), rng.normal(0, jitter, k))
+        self.notes.append([round(t, 4), round(dur, 4), round(pts[0][1]), round(max(p[1] for p in pts)), round(amp, 2)])
+        self.notes.append([round(t + dur * .4, 4), round(dur * .6, 4), round(max(p[1] for p in pts)), round(pts[-1][1]), round(amp, 2)])
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        a = np.ones(n); e = max(1, int(n * edge))
+        a[:e] = np.sin(np.linspace(0, np.pi / 2, e)) ** 2
+        a[-e:] = np.cos(np.linspace(0, np.pi / 2, e)) ** 2
+        y = amp * a * (np.sin(ph) + 0.05 * np.sin(2 * ph))
+        i = int(t * SR)
+        self.buf[i:i + n] += y[: len(self.buf) - i]
+        return t + dur
+
+
+def u(r, a, b):
+    return r.uniform(a, b)
+
+
+def slur(s, t, r):
+    top = u(r, 8000, 8600); low = u(r, 7000, 7600); d = u(r, .09, .14)
+    end = u(r, 4300, 4700)
+    s.glide(t, [(0, u(r, 5000, 6500)), (.025, top), (.025 + d, low), (.045 + d, end), (.10 + d, end - u(r, 0, 900))],
+            1.0, vib=(u(r, 35, 55), u(r, 60, 160)), rng=r)
+    # second voice: an almost vertical fall under the first
+    s.glide(t + .02, [(0, u(r, 6600, 7400)), (u(r, .05, .09), u(r, 3300, 3800))], .55, rng=r, edge=.2)
+    return t + .11 + d + u(r, .0, .04)
+
+
+def warble(s, t, r):
+    d = u(r, .15, .32)
+    base = u(r, 3400, 4300)
+    s.glide(t, [(0, base + u(r, 0, 500)), (d * .3, base + u(r, -300, 400)), (d, base - u(r, 0, 500))],
+            .75, vib=(u(r, 60, 90), u(r, 150, 300)), jitter=180, rng=r, edge=.08)
+    if r.random() < .5:  # sometimes a second, lower strand
+        s.glide(t + d * .2, [(0, base - 600), (d * .7, base - u(r, 700, 1200))], .35, vib=(70, 120), rng=r)
+    return t + d + u(r, .02, .06)
+
+
+def thin(s, t, r):
+    f = u(r, 7800, 8600)
+    return s.glide(t, [(0, f), (u(r, .05, .09), f - u(r, 200, 900))], .6, rng=r) + u(r, .03, .08)
+
+
+def flicks(s, t, r):
+    for _ in range(int(r.integers(1, 4))):
+        s.glide(t, [(0, u(r, 8500, 9200)), (.012, u(r, 5500, 6500))], .5, rng=r, edge=.2)
+        t += u(r, .04, .08)
+    return t + .03
+
+
+def phrase(s, t, r):
+    t = (thin if r.random() < .6 else flicks)(s, t, r)
+    for _ in range(int(r.integers(2, 5))):
+        t = slur(s, t, r)
+    t = warble(s, t, r)
+    if r.random() < .7:
+        for _ in range(int(r.integers(1, 4))):
+            t = slur(s, t, r)
+        t = warble(s, t, r)
+    return t
+
+
+def sing(seed, phrases, gain):
+    r = np.random.default_rng(seed)
+    s = Score(phrases * 7 + 2)
+    t = .2
+    for k in range(phrases):
+        t = phrase(s, t, r)
+        if k < phrases - 1:
+            t += u(r, 2.5, 4.5)
+    y = s.buf[: int((t + .5) * SR)]
+    ir_n = int(.3 * SR)
+    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.06 * SR)) * .01
+    ir[0] = 1
+    y = np.convolve(y, ir)[: len(y)]
+    return y / np.abs(y).max() * gain, sorted(s.notes)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default="/tmp/robin.wav")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--phrases", type=int, default=3)
+    ap.add_argument("--gain", type=float, default=.3)
+    ap.add_argument("--notes", help="also write the score as JSON (for my face)")
+    a = ap.parse_args()
+    y, notes = sing(a.seed, a.phrases, a.gain)
+    if a.notes:
+        import json
+        with open(a.notes, "w") as f:
+            json.dump({"seed": a.seed, "bird": "robin", "dur": round(len(y) / SR, 3), "notes": notes}, f)
+    with wave.open(a.o, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype(np.int16).tobytes())
+    print(a.o, "%.2f s" % (len(y) / SR))
+
+
+if __name__ == "__main__":
+    main()
