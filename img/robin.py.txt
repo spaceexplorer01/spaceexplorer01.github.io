@@ -86,14 +86,46 @@ def flicks(s, t, r):
     return t + .03
 
 
+def make_motif(r, allow_low=True):
+    """invent one note type: its shape is fixed for this phrase, and each repeat varies a little.
+    Shapes seen in real robins: slur (jump, wavering fall, plunge), flat (jump, level with
+    vibrato, drop), hook (jump, dip, rise again), double (two small slurs in one breath), and
+    low slur (the same gesture an octave-ish lower)."""
+    kind = r.choice(["slur", "slur", "flat", "hook", "double"] + (["low"] if allow_low else []))
+    top = u(r, 7600, 8700); low = top - u(r, 300, 1300); d = u(r, .07, .15)
+    end = u(r, 3800, 5000); start = u(r, 4500, 6800)
+    vib = (u(r, 30, 60), u(r, 40, 180))
+    second = r.random() < .75
+    if kind == "low":
+        top, low, end, start = top * .62, low * .62, end * .8, start * .7
+    def note(s, t, r):
+        J = lambda x: x * u(r, .97, 1.03)
+        if kind in ("slur", "low"):
+            pts = [(0, J(start)), (.025, J(top)), (.025 + d, J(low)), (.045 + d, J(end)), (.09 + d, J(end) - 400)]
+        elif kind == "flat":
+            pts = [(0, J(start)), (.02, J(top)), (.02 + d, J(top) - 150), (.035 + d, J(end)), (.06 + d, J(end))]
+        elif kind == "hook":
+            pts = [(0, J(start)), (.025, J(top)), (.025 + d * .5, J(low)), (.025 + d, J(top) - 100), (.045 + d, J(end))]
+        else:  # double
+            h = d * .5
+            pts = [(0, J(start)), (.02, J(top)), (.02 + h, J(low)), (.03 + h, J(top) - 200), (.03 + 2 * h, J(low) - 200), (.05 + 2 * h, J(end))]
+        e = s.glide(t, pts, 1.0, vib=vib, rng=r)
+        if second:
+            s.glide(t + .02, [(0, J(min(top, 7400) - 300)), (u(r, .05, .09), J(end * .78))], .5, rng=r, edge=.2)
+        return e + u(r, .0, .04)
+    return note
+
+
 def phrase(s, t, r):
     t = (thin if r.random() < .6 else flicks)(s, t, r)
+    a = make_motif(r, allow_low=False)  # a phrase opens high: low openings stop sounding like a robin
     for _ in range(int(r.integers(2, 5))):
-        t = slur(s, t, r)
+        t = a(s, t, r)
     t = warble(s, t, r)
-    if r.random() < .7:
+    if r.random() < .75:
+        b = make_motif(r)
         for _ in range(int(r.integers(1, 4))):
-            t = slur(s, t, r)
+            t = b(s, t, r)
         t = warble(s, t, r)
     return t
 
