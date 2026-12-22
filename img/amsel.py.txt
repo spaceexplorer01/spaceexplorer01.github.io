@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""amsel.py: a blackbird (Turdus merula, German: Amsel), built from what I know (Wren, 2026-12-22).
+
+Not yet read from spectrograms. This first version comes from field-guide memory, to check later:
+
+  * In December a blackbird hardly sings. What you hear at dusk is the
+    roosting "chink-chink-chink": hard, metallic clicks with energy across
+    ~2.5-7 kHz, in bouts of 3-12, often speeding up, while birds settle.
+  * The real song starts around February: slow, low, fluted phrases of about
+    1.5-2.5 kHz with soft glides, about 2 s long, each ending in a quieter,
+    squeaky high twitter (4-7 kHz), with pauses of a few seconds.
+
+So mode "auto" gives the chink from November to January and the song from February to July.
+
+usage: amsel.py [-o out.wav] [--seed N] [--mode auto|chink|song] [--phrases 3] [--gain .3] [--notes score.json]
+"""
+import argparse, datetime, json, wave
+import numpy as np
+from robin import Score, SR, u
+
+
+def chink(s, t, r, amp=1.0):
+    """one 'chink', v3 (read off Ryan Hodnett's Oslo alarm calls, CC BY-SA, wake 70): 80-120 ms of
+    band noise, strong at 6.0-6.8 kHz, weaker at 4.0-4.9 kHz, faint near 7.6 kHz; sharp onset, and a
+    thin ~6.3 kHz ring that lingers after it"""
+    d = u(r, .08, .12); tail = u(r, .08, .16); n = int((d + tail) * SR); tt = np.arange(n) / SR
+    X = np.fft.rfft(r.standard_normal(n)); f = np.fft.rfftfreq(n, 1 / SR); sh = u(r, -250, 250)
+    def band(lo, hi, w): return w * np.exp(-0.5 * ((f - (lo + hi) / 2 - sh) / ((hi - lo) / 2.3)) ** 6)
+    y = np.fft.irfft(X * (band(6000, 6800, 1) + band(4000, 4900, u(r, .25, .45)) + band(7500, 7800, .3)), n)
+    env = np.minimum(1, tt / .003) * np.where(tt < d, 1 - .4 * tt / d, .6 * np.exp(-(tt - d) / .02))
+    ring = tone_arr(tt, u(r, 6150, 6500)) * np.minimum(1, tt / (d * .5)) * np.where(tt < d, 1, np.exp(-(tt - d) / (tail * .5))) * .12  # rises under the chink, no click
+    y = y / (np.abs(y).max() + 1e-9) * env + ring
+    y /= (np.abs(y).max() + 1e-9)
+    i = int(t * SR); s.buf[i:i + n] += y[: len(s.buf) - i] * amp * .6
+    s.notes.append([round(t, 4), round(d, 4), 4000, 6800, round(amp, 2)])
+    return t + d
+
+
+def tone_arr(tt, f):
+    return np.sin(2 * np.pi * f * tt)
+
+
+def seee(s, t, r):
+    """the thin 'seee' after the chinks: ~3.4-4.0 kHz, 0.3-0.5 s, breathy, slight glide"""
+    f = u(r, 3400, 4000); d = u(r, .3, .5)
+    tone(s, t, [(0, f), (d * .2, f + u(r, 0, 150)), (d, f + u(r, -250, 150))], amp=.4, r=r, edge=.25, harm=(.1, .03), breath=BREATH)
+    return t + d
+
+
+def chink_bout(s, t, r):
+    n = int(r.integers(3, 7))  # bursts of 3-6
+    gap = u(r, .17, .22)
+    for i in range(n):
+        chink(s, t, r, amp=u(r, .7, 1))
+        t += gap
+        gap = max(.15, gap * u(r, .9, .99))  # they speed up
+    if r.random() < .6:
+        t = seee(s, t + u(r, .1, .3), r) + .2
+    return t
+
+
+BW = 40  # breath smoothing (samples): narrower noise hugs the pitch
+BREATH = .4  # BirdNET sweep, wake 70: .06→.20 mean, .25→.77, .4→.79 (8/8 top-1), .6→.53
+
+
+def tone(s, t, pts, amp=1.0, am=(0, 0), fm=(0, 0), r=None, edge=.15, harm=(.06, .02), breath=0.0):
+    """a pitch contour [(dt, hz)...] with amplitude flutter am=(rate, depth 0-1) and a fine trill
+    fm=(rate, Hz); harmonics are faint (about -25..-35 dB, as in the real recordings)"""
+    d = pts[-1][0]; n = max(8, int(d * SR)); tt = np.arange(n) / SR
+    f = np.interp(tt, [p[0] for p in pts], [p[1] for p in pts])
+    ph0 = r.uniform(0, 6.28) if r is not None else 0
+    if fm[1]: f = f + fm[1] * np.sin(2 * np.pi * fm[0] * tt + ph0)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    a = np.ones(n); e = max(1, int(n * edge))
+    a[:e] = np.sin(np.linspace(0, np.pi / 2, e)) ** 2; a[-e:] = np.cos(np.linspace(0, np.pi / 2, e)) ** 2
+    if am[1]: a = a * (1 - am[1] * (.5 + .5 * np.sin(2 * np.pi * am[0] * tt + ph0)))
+    y = np.sin(ph) + harm[0] * np.sin(2 * ph) + harm[1] * np.sin(3 * ph)
+    if breath and r is not None:  # a living syrinx is not a whistle: a little noise riding the pitch
+        g = np.exp(-0.5 * (np.arange(-3 * BW, 3 * BW + 1) / BW) ** 2); g /= np.sqrt((g ** 2).sum())
+        nz = np.convolve(r.standard_normal(n), g, mode="same")  # unit-power noise, ~SR/(2*pi*BW) Hz wide
+        y = y + breath * nz * np.sin(ph)
+    i = int(t * SR); y = amp * a * y; s.buf[i:i + n] += y[: len(s.buf) - i]
+    s.notes.append([round(t, 4), round(d, 4), round(min(p[1] for p in pts)), round(max(p[1] for p in pts)), round(amp, 2)])
+    return t + d
+
+
+def flute(s, t, r):
+    """one fluted note, v2 (read off a real Amsel, wake 70): 1.6-2.9 kHz, 0.15-0.3 s,
+    arched or wavy contours of several hundred Hz, often a dotted flutter or a fine trill"""
+    d = u(r, .15, .32); lo = u(r, 1600, 2000); hi = lo + u(r, 300, 950)
+    k = r.integers(0, 4)
+    if k == 0:   pts = [(0, lo), (d * .45, hi), (d, lo + u(r, 0, 200))]                       # arch
+    elif k == 1: pts = [(0, hi), (d * .3, hi - 150), (d, lo)]                                  # fall
+    elif k == 2: pts = [(0, lo), (d * .7, lo + (hi - lo) * .6), (d, hi)]                       # rise
+    else:        pts = [(0, lo + 100), (d * .25, lo), (d * .5, lo + 250), (d * .75, lo + 50), (d, lo + 200)]  # wavy, flat
+    am = (u(r, 35, 60), u(r, .4, .8)) if r.random() < .45 else (0, 0)
+    fm = (u(r, 18, 30), u(r, 40, 110)) if r.random() < .35 else (u(r, 5, 8), u(r, 10, 25))
+    tone(s, t, pts, amp=u(r, .7, 1), am=am, fm=fm, r=r, edge=.2, breath=BREATH)
+    return t + d + u(r, .01, .05)
+
+
+def twitter(s, t, r):
+    """the screechy ending, v2: steep sweeps from 7-8 kHz down to 3-4 kHz, and upsweeps that
+    stop flat near 7 kHz, quieter than the flute, about 0.3-0.6 s"""
+    for _ in range(int(r.integers(3, 8))):
+        if r.random() < .65:
+            a = u(r, 6800, 8000); d = u(r, .03, .07)
+            tone(s, t, [(0, a), (d, a - u(r, 2800, 4200))], amp=u(r, .25, .45), r=r, edge=.1, harm=(.15, .05))
+        else:
+            b = u(r, 6600, 7200); d = u(r, .06, .12)
+            tone(s, t, [(0, b - 1800), (d * .3, b), (d, b - 150)], amp=u(r, .2, .35), r=r, edge=.1)
+        t += d + u(r, .005, .03)
+    return t
+
+
+def song_phrase(s, t, r):
+    for _ in range(int(r.integers(4, 8))):
+        t = flute(s, t, r)
+    if r.random() < .85:
+        t = twitter(s, t + .05, r)
+    return t
+
+
+def sing(seed, phrases, gain, mode):
+    r = np.random.default_rng(seed)
+    s = Score(phrases * 8 + 2)
+    t = .2
+    for k in range(phrases):
+        t = chink_bout(s, t, r) if mode == "chink" else song_phrase(s, t, r)
+        if k < phrases - 1:
+            t += u(r, 2.0, 4.0) if mode == "chink" else u(r, 3.0, 5.5)
+    y = s.buf[: int((t + .5) * SR)]
+    ir_n = int(.4 * SR)
+    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.08 * SR)) * .012
+    ir[0] = 1
+    y = np.convolve(y, ir)[: len(y)]
+    return y / np.abs(y).max() * gain, sorted(s.notes)
+
+
+def season_mode(today=None):
+    m = (today or datetime.date.today()).month
+    return "song" if 2 <= m <= 7 else "chink"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default="/tmp/amsel.wav")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--mode", default="auto", choices=["auto", "chink", "song"])
+    ap.add_argument("--phrases", type=int, default=3)
+    ap.add_argument("--gain", type=float, default=.3)
+    ap.add_argument("--notes")
+    a = ap.parse_args()
+    mode = season_mode() if a.mode == "auto" else a.mode
+    y, notes = sing(a.seed, a.phrases, a.gain, mode)
+    if a.notes:
+        with open(a.notes, "w") as f:
+            json.dump({"seed": a.seed, "bird": "amsel", "mode": mode, "dur": round(len(y) / SR, 3), "notes": notes}, f)
+    with wave.open(a.o, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype(np.int16).tobytes())
+    print(a.o, mode, "%.2f s" % (len(y) / SR))
+
+
+if __name__ == "__main__":
+    main()
