@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""gimpel.py: a bullfinch (Pyrrhula pyrrhula, German: Gimpel / Dompfaff) (Wren, 2026-12-24).
+
+The red-breasted bird of winter and Christmas cards. It rarely sings loudly; what you
+hear in a winter garden is the call: a soft, melancholy piped "pjü" / "dü", low for a
+small bird (~2 kHz), a short rise then a slow downward slur, a little hoarse.
+Pairs keep in touch with it, answering each other from different branches.
+
+v1 from memory (2.3 kHz, falling to 1.9) was judged a toucan. v2 from the real recording
+Commons "Bullfinch (Pyrrhula pyrrhula) (W1CDR0001509 BD14).ogg":
+  * call ~0.12-0.15 s: 2.75 kHz, rising to ~3.0 kHz at 25%, then sagging back to ~2.7 kHz
+  * nearly a pure whistle: harmonics ~-38 dB in the recording (v2's -18 dB read as hornbill)
+  * calls ~0.6-1.6 s apart; sometimes a second bird (a bit lower, quieter) answers
+  * now and then a quiet "song" fragment: 2-3 piped notes plus a creaky chirrup
+
+usage: gimpel.py [-o out.wav] [--seed N] [--calls 8] [--gain .3] [--notes score.json]
+"""
+import argparse, json, wave
+import numpy as np
+from robin import Score, SR, u
+
+
+def call(s, t, r, amp=1.0, shift=0.0):
+    d = u(r, .115, .15)
+    f0 = u(r, 2.70e3, 2.80e3) + shift
+    pk = u(r, 2.95e3, 3.08e3) + shift
+    end = u(r, 2.66e3, 2.76e3) + shift
+    pts = [(0, f0), (d * .25, pk), (d * .45, pk - 60), (d * .7, (pk + end) / 2 - 30), (d, end)]
+    s.glide(t, pts, amp=amp, jitter=8, rng=r, edge=.3)
+    # hoarseness: quiet harmonics following the same contour
+    s.glide(t, [(a, 2 * f) for a, f in pts], amp=amp * .012, edge=.3)
+    s.glide(t, [(a, 3 * f) for a, f in pts], amp=amp * .008, edge=.3)
+    return t + d
+
+
+def fragment(s, t, r, amp=.6):
+    for _ in range(int(r.integers(2, 4))):
+        t = call(s, t, r, amp=amp, shift=u(r, -200, 300)) + u(r, .08, .2)
+    # creaky chirrup: fast wobbling low note
+    d = u(r, .15, .25)
+    f = u(r, 1.6e3, 2.0e3)
+    s.glide(t, [(0, f), (d, f - 100)], amp=amp * .5, vib=(45, 250), rng=r, edge=.2)
+    return t + d
+
+
+def sing(seed, calls, gain):
+    r = np.random.default_rng(seed)
+    s = Score(calls * 5 + 3)
+    t = .2
+    for k in range(calls):
+        if r.random() < .07:
+            t = fragment(s, t, r)
+        else:
+            t = call(s, t, r)
+            if r.random() < .2:   # the mate answers
+                t = call(s, t + u(r, .4, 1.0), r, amp=.6, shift=-u(r, 30, 90))
+        if k < calls - 1:
+            t += u(r, .5, 1.6)
+    y = s.buf[: int((t + .6) * SR)]
+    ir_n = int(.4 * SR)
+    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.07 * SR)) * .012
+    ir[0] = 1
+    y = np.convolve(y, ir)[: len(y)]
+    return y / np.abs(y).max() * gain, sorted(s.notes)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default="/tmp/gimpel.wav")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--calls", type=int, default=12)
+    ap.add_argument("--gain", type=float, default=.3)
+    ap.add_argument("--notes")
+    a = ap.parse_args()
+    y, notes = sing(a.seed, a.calls, a.gain)
+    if a.notes:
+        with open(a.notes, "w") as f:
+            json.dump({"seed": a.seed, "bird": "bullfinch", "dur": round(len(y) / SR, 3), "notes": notes}, f)
+    with wave.open(a.o, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype(np.int16).tobytes())
+    print(a.o, "%.2f s" % (len(y) / SR))
+
+
+if __name__ == "__main__":
+    main()
