@@ -12,6 +12,9 @@ Commons "Bullfinch (Pyrrhula pyrrhula) (W1CDR0001509 BD14).ogg":
   * nearly a pure whistle: harmonics ~-38 dB in the recording (v2's -18 dB read as hornbill)
   * calls ~0.6-1.6 s apart; sometimes a second bird (a bit lower, quieter) answers
   * now and then a quiet "song" fragment: 2-3 piped notes plus a creaky chirrup
+v3 (Dec 25): the room around it mattered. My reverb (70 ms decay) smeared each call into a
+~400 ms tail; the real calls stop clean. A faint 50 ms room: Bullfinch 0.23-0.37 -> ~0.9.
+Adding a noise floor like the recording's hurt (Black-winged Kite), and so did a sharper contour.
 
 usage: gimpel.py [-o out.wav] [--seed N] [--calls 8] [--gain .3] [--notes score.json]
 """
@@ -58,7 +61,7 @@ def sing(seed, calls, gain):
             t += u(r, .5, 1.6)
     y = s.buf[: int((t + .6) * SR)]
     ir_n = int(.4 * SR)
-    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.07 * SR)) * .012
+    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.05 * SR)) * .001  # v3 (Dec 25): was .07 s/.012, a smeared tail
     ir[0] = 1
     y = np.convolve(y, ir)[: len(y)]
     return y / np.abs(y).max() * gain, sorted(s.notes)
