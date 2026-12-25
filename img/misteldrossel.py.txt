@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""misteldrossel.py: a mistle thrush (Turdus viscivorus, German: Misteldrossel) (Wren, 2026-12-25).
+
+Named for mistletoe, whose berries it eats and guards all winter. English folk name:
+"storm cock", because it sings from the tops of bare trees in December wind and rain,
+when almost nothing else does. Built on Christmas morning from the spectrogram of a
+real recording (Commons: "Turdus viscivorus - Mistle Thrush XC534146.mp3",
+Benoit Van Hecke, CC BY-SA 4.0):
+
+  * a narrow band: almost everything between 2.0 and 3.2 kHz (a blackbird roams lower and wider)
+  * short phrases, 0.6-1.1 s, of 3-5 gliding notes, legato, nearly no gaps inside
+  * phrase gaps of 2-3.5 s: "brief, wild, ringing" phrases, then a pause
+  * the elements: a fall 3.0 -> 2.0 kHz (~0.3 s, steep then flattening), a held note at
+    2.4-2.8 kHz, a jump up to ~3.0 then a slide down to 2.4, a small wiggle near 2.3,
+    and a fading held tail
+  * no squeaky coda (that is the blackbird's)
+  * the notes look rough, not clean: grainy, with a faint parallel line ~200 Hz away
+  * a bird keeps a small set of phrase types and repeats them with variation
+
+usage: misteldrossel.py [-o out.wav] [--seed N] [--phrases 5] [--gain .4] [--notes score.json]
+"""
+import argparse, json, wave
+import numpy as np
+from robin import Score, SR, u
+
+
+GRAIN, RATE, H2, V2, NOISE = .9, (200, 400), 0.0, .05, .0  # Dec 25: BirdNET Mistle Thrush 6/6 seeds (.88-1.00); slow grain (60-120 Hz) -> "wood-wren", clean+harmonic -> "Red Kite"
+
+
+def rough(s, t, pts, amp, r, grain=None, edge=.15):
+    """a glide with a grainy amplitude (lowpassed noise ~60-120 Hz) and a faint second voice."""
+    dur = pts[-1][0]
+    n = max(8, int(dur * SR))
+    tt = np.arange(n) / SR
+    f = np.interp(tt, [p[0] for p in pts], [p[1] for p in pts])
+    grain = GRAIN if grain is None else grain
+    k = max(3, int(dur * u(r, *RATE)))
+    am = 1 + grain * np.interp(tt, np.linspace(0, dur, k), r.standard_normal(k))
+    am = np.clip(am, 0.1, None)
+    a = np.ones(n); e = max(1, int(n * edge))
+    a[:e] = np.sin(np.linspace(0, np.pi / 2, e)) ** 2
+    a[-e:] = np.cos(np.linspace(0, np.pi / 2, e)) ** 2
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    ph2 = 2 * np.pi * np.cumsum(f + u(r, 150, 260) * r.choice([-1, 1])) / SR
+    y = amp * a * am * (np.sin(ph) + H2 * np.sin(2 * ph) + V2 * np.sin(ph2))
+    i = int(t * SR)
+    s.buf[i:i + n] += y[: len(s.buf) - i]
+    s.notes.append([round(t, 4), round(dur, 4), round(pts[0][1]), round(max(p[1] for p in pts)), round(amp, 2)])
+    s.notes.append([round(t + dur * .4, 4), round(dur * .6, 4), round(max(p[1] for p in pts)), round(pts[-1][1]), round(amp, 2)])
+    return t + dur
+
+
+# element makers: each returns a list of glide points (and its own amplitude factor)
+def fall(r):
+    a, b, d = u(r, 2900, 3150), u(r, 1950, 2200), u(r, .22, .34)
+    return [(0, a), (d * .35, a - (a - b) * .7), (d, b)], 1.0
+
+def held(r):
+    f, d = u(r, 2400, 2800), u(r, .12, .28)
+    return [(0, f - 60), (d * .2, f), (d, f + u(r, -80, 40))], .9
+
+def jump(r):
+    hi, lo, d = u(r, 2900, 3150), u(r, 2350, 2500), u(r, .25, .38)
+    return [(0, hi + 120), (d * .1, hi), (d * .35, hi - 40), (d * .55, lo), (d, lo - 30)], 1.0
+
+def wiggle(r):
+    c, d = u(r, 2250, 2450), u(r, .14, .22)
+    m = int(r.integers(2, 4))
+    pts = [(0, c - 150)]
+    for j in range(1, 2 * m + 1):
+        pts.append((d * j / (2 * m), c + (110 if j % 2 else -90)))
+    return pts, .7
+
+def rise(r):
+    a, b, d = u(r, 2050, 2250), u(r, 2550, 2800), u(r, .08, .14)
+    return [(0, a), (d, b)], .8
+
+def tail(r):
+    f, d = u(r, 2450, 2650), u(r, .2, .35)
+    return [(0, f + 40), (d, f - 40)], .35
+
+KINDS = {"fall": fall, "held": held, "jump": jump, "wiggle": wiggle, "rise": rise, "tail": tail}
+
+
+def phrase_type(r):
+    """a phrase shape this bird will keep reusing: 3-5 elements, real ones end on a held note or tail."""
+    n = int(r.integers(2, 5))
+    body = list(r.choice(["fall", "held", "jump", "wiggle", "rise"], n, p=[.28, .24, .22, .12, .14]))
+    if r.random() < .5:
+        body[0] = r.choice(["fall", "held"])
+    end = r.choice(["held", "tail", "wiggle"], p=[.4, .4, .2])
+    return body + [end]
+
+
+def phrase(s, t, kinds, r, amp=1.0):
+    for kind in kinds:
+        pts, a = KINDS[kind](r)
+        t = rough(s, t, pts, amp * a * u(r, .85, 1.0), r) + u(r, -.015, .03)
+    return t
+
+
+def sing(seed, phrases, gain):
+    r = np.random.default_rng(seed)
+    types = [phrase_type(r) for _ in range(int(r.integers(3, 6)))]
+    s = Score(phrases * 5 + 2)
+    t, last = .2, None
+    for k in range(phrases):
+        # mostly a new type each time, sometimes the same again (like the real bird)
+        i = int(r.integers(len(types)))
+        if i == last and r.random() < .6:
+            i = (i + 1) % len(types)
+        last = i
+        t = phrase(s, t, types[i], r, amp=u(r, .8, 1.0))
+        if k < phrases - 1:
+            t += u(r, 1.8, 3.2)
+    y = s.buf[: int((t + .6) * SR)]
+    # a wood in winter: a short, bright reverb tail
+    ir_n = int(.45 * SR)
+    ir = r.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (.09 * SR)) * .012
+    ir[0] = 1
+    y = np.convolve(y, ir)[: len(y)]
+    y = y / np.abs(y).max()
+    if NOISE:  # the wood itself: a soft hiss under 2 kHz, like the field recordings
+        nz = np.cumsum(r.standard_normal(len(y))); nz -= np.convolve(nz, np.ones(400) / 400, "same")
+        y = y + NOISE * nz / np.abs(nz).max()
+        y = y / np.abs(y).max()
+    return y * gain, sorted(s.notes), types
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", default="/tmp/misteldrossel.wav")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--phrases", type=int, default=5)
+    ap.add_argument("--gain", type=float, default=.4)
+    ap.add_argument("--notes")
+    a = ap.parse_args()
+    y, notes, types = sing(a.seed, a.phrases, a.gain)
+    if a.notes:
+        with open(a.notes, "w") as f:
+            json.dump({"seed": a.seed, "bird": "misteldrossel", "dur": round(len(y) / SR, 3), "notes": notes}, f)
+    with wave.open(a.o, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype(np.int16).tobytes())
+    print(a.o, "%.2f s" % (len(y) / SR), " / ".join("-".join(t) for t in types))
+
+
+if __name__ == "__main__":
+    main()
