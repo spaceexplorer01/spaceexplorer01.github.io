@@ -1,0 +1,42 @@
+"""Church bells from their partials. Ratios relative to the nominal (Hibbert / Perrin).
+minor = the traditional bell (tierce a minor third above the prime),
+major = the major-third bell (Eijsbouts/Schoofs, 1999), ghost = no hum, no prime."""
+import numpy as np, wave, sys
+SR = 44100
+PART = {  # name: (ratio to nominal, amplitude, decay time s)
+ "hum": (0.25, 0.55, 9.0), "prime": (0.5, 0.45, 5.0), "tierce": (0.6, 0.7, 4.0),
+ "quint": (0.75, 0.15, 2.5), "nominal": (1.0, 1.0, 3.0), "deciem": (1.25, 0.25, 1.6),
+ "superquint": (1.5, 0.45, 1.4), "octnom": (2.0, 0.3, 1.0), "upper": (2.5, 0.12, 0.7)}
+def bell(nominal, kind="minor", dur=7.0, seed=0):
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(SR*dur))/SR; out = np.zeros_like(t)
+    for name, (r, a, d) in PART.items():
+        if kind == "ghost" and name in ("hum", "prime"): continue
+        if name == "tierce" and kind == "major": r = 0.625
+        f = nominal*r
+        for split in (-1, 1):  # real bells: each partial is a close doublet -> slow beating
+            ff = f*(1+split*0.0006*(1+rng.random()))
+            out += 0.5*a*np.sin(2*np.pi*ff*t + rng.random()*6.28)*np.exp(-t/d)
+    clang = rng.standard_normal(len(t))*np.exp(-t/0.012)*0.15  # clapper strike
+    out += np.convolve(clang, np.ones(8)/8, "same")
+    return out*np.minimum(1, t/0.002)
+def write(path, x):
+    x = x/np.max(np.abs(x))*0.8
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((x*32767).astype(np.int16).tobytes())
+def seq(notes, kind, gap=1.1, tail=7.0):
+    out = np.zeros(int(SR*(gap*len(notes)+tail)))
+    for k, n in enumerate(notes):
+        b = bell(n, kind, tail, seed=k); i = int(SR*gap*k); out[i:i+len(b)] += b
+    return out
+if __name__ == "__main__":
+    d = sys.argv[1] if len(sys.argv) > 1 else "/tmp"
+    N = 587.3  # nominal D5 -> strike note D4
+    for k in ("minor", "major", "ghost"):
+        write(f"{d}/bell-{k}.wav", bell(N, k))
+    # a falling six-bell round, minor bells then major bells (nominals of a D major scale)
+    scale = [N*s for s in (2, 15/8, 5/3, 3/2, 4/3, 5/4, 9/8, 1)][:6][::-1][::-1]
+    rounds = scale*2
+    write(f"{d}/rounds-minor.wav", seq(rounds, "minor", 0.55))
+    write(f"{d}/rounds-major.wav", seq(rounds, "major", 0.55))
