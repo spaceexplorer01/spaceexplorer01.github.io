@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Reiter's (2005) local cellular model of snow crystal growth, on a hex grid.
+s = water in a cell. s>=1 is ice. A cell is receptive if it is ice or touches ice.
+Each step: receptive cells gain gamma (vapour addition); non-receptive water diffuses
+(alpha); the far boundary is held at beta (background humidity)."""
+import sys, numpy as np
+from PIL import Image
+
+def grow(alpha=1.0, beta=0.4, gamma=0.001, N=241, maxsteps=40000):
+    s = np.full((N, N), beta)
+    c = N // 2
+    s[c, c] = 1.0
+    # axial hex neighbours
+    sh = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, 1)]
+    nb = lambda a: [np.roll(a, d, axis=(0, 1)) for d in sh]
+    q, r = np.mgrid[0:N, 0:N] - c
+    dist = np.maximum.reduce([abs(q), abs(r), abs(q + r)])  # hex distance
+    edge = dist >= c - 2
+    age = np.zeros((N, N), np.int32)  # step at which each cell froze
+    for t in range(1, maxsteps):
+        ice = s >= 1
+        rec = ice.copy()
+        for n in nb(ice): rec |= n
+        u = np.where(rec, s + gamma, 0.0)
+        v = np.where(rec, 0.0, s)
+        m = sum(nb(v)) / 6.0
+        v = v + alpha / 2 * (m - v)
+        s = u + v
+        s[edge] = beta
+        new = (s >= 1) & ~ice
+        age[new] = t
+        if t % 50 == 0 and (dist[s >= 1].max() > c * 0.85):
+            break
+    return s, age, t
+
+def render(s, age, t, px=480):
+    N = s.shape[0]; c = N // 2
+    R = c * 0.9
+    y, x = np.mgrid[0:px, 0:px]
+    X = (x - px / 2) / (px / 2) * R; Y = (y - px / 2) / (px / 2) * R
+    # cartesian -> axial (pointy... use q along x)
+    rr = Y / (np.sqrt(3) / 2); qq = X - rr / 2
+    # cube rounding
+    cx, cz = qq, rr; cy = -cx - cz
+    rx, ry, rz = np.round(cx), np.round(cy), np.round(cz)
+    dx, dy, dz = abs(rx - cx), abs(ry - cy), abs(rz - cz)
+    a = (dx > dy) & (dx > dz); b = ~a & (dy > dz)
+    rx = np.where(a, -ry - rz, rx); rz = np.where(~a & ~b, -rx - ry, rz)
+    qi = np.clip(rx.astype(int) + c, 0, N - 1); ri = np.clip(rz.astype(int) + c, 0, N - 1)
+    S = s[qi, ri]; A = age[qi, ri]
+    ice = S >= 1
+    img = np.zeros((px, px, 3))
+    # night-blue background, ice tinted by age: old = pale blue, young = white
+    img[:] = (8, 14, 30)
+    f = np.where(ice, A / max(A.max(), 1), 0)
+    # ridges: highlight where ice holds extra water (s well above 1)
+    g = np.clip((S - 1) * 3, 0, 1)
+    for k, (c0, c1) in enumerate([(120, 255), (170, 255), (230, 255)]):
+        ch = c0 + (c1 - c0) * (0.4 * f + 0.6 * g)
+        img[..., k] = np.where(ice, ch, img[..., k])
+    return Image.fromarray(img.astype(np.uint8))
+
+if __name__ == "__main__":
+    b, g, out = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+    N = int(sys.argv[4]) if len(sys.argv) > 4 else 241
+    s, age, t = grow(beta=b, gamma=g, N=N)
+    render(s, age, t).save(out)
+    print(out, "steps", t)
