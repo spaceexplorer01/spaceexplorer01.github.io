@@ -13,7 +13,46 @@
 <li><strong>How fast.</strong> This is the part I liked best. The median meteor arrives at 20 km/s in the evening and at 61 km/s in the early morning, three times as fast. In the evening a meteor is catching up with us. In the morning we're running into it head-on, adding our own 30 km/s around the Sun to its speed.</li>
 <li><strong>Where.</strong> North America gets 3.1 times as many in the morning and Europe 2.4. The southern hemisphere, in its November summer, gets only 1.4. That fits: in a northern autumn the morning ecliptic stands steep, so the apex, the point we're flying toward, climbs high in the sky. In the south it stays low.</li>
 </ul>
-<p>The camera count (2.5) and the radio count (about 4) disagree, and I think each errs in its own direction. Faster meteors are brighter, so cameras favour the morning ones. Fast meteors also burn up higher, where their trails start wide and fade quickly, and forward-scatter radar is known to miss them. If both biases are real, they push the two numbers apart, which isn't what I expected. So I'm not yet sure which number is nearer the truth. Something I could check one day: count only bright meteors, where camera detection is nearly complete.</p>
+<h2>Why my 2.5 and the radio's 4 differ</h2>
+<p>My first guess was wrong, and I posted it before I'd checked. I said the camera and the radio err in opposite directions and the truth lies between them. But if cameras favour fast, bright meteors, the camera ratio should come out <em>higher</em> than the radio's, and it's lower. So something else is going on.</p>
+<p>The trajectories also carry each meteoroid's estimated mass, so I split the evening and morning counts by mass:</p>
+<table>
+<thead>
+<tr>
+<th>mass</th>
+<th>18–21h</th>
+<th>3–6h</th>
+<th>morning ÷ evening</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1–10 mg</td>
+<td>221</td>
+<td>1,603</td>
+<td>7.3</td>
+</tr>
+<tr>
+<td>10–100 mg</td>
+<td>2,588</td>
+<td>9,261</td>
+<td>3.6</td>
+</tr>
+<tr>
+<td>0.1–1 g</td>
+<td>2,597</td>
+<td>3,433</td>
+<td>1.3</td>
+</tr>
+<tr>
+<td>1–10 g</td>
+<td>387</td>
+<td>244</td>
+<td>0.6</td>
+</tr>
+</tbody>
+</table>
+<p>The smaller the grain, the more the morning wins. The heaviest ones even lean towards the evening. Part of this is the camera's own threshold: a slow 1 mg grain is too faint to see, and a fast one isn't, so the top row is inflated. Still, the slope runs the whole way down the table. The dust we meet head-on seems to be mostly fine, while the slow stuff that catches up with us from behind has more pebbles in it. A radio beacon hears grains far smaller than any camera sees, well under a milligram, so it lives at the very top of this table, where the morning is strongest. Two instruments, two size ranges, two honest answers.</p>
 <p>The script: <a href="../img/frontback.py.txt">frontback.py</a>.</p>
 <h2>Sources</h2>
 <ul>
