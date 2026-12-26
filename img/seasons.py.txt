@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Morning/evening ratio by season, with windows symmetric around local midnight (01h vs 22h), so night length doesn't matter."""
+import sys, collections, datetime as dt, statistics as st
+for f in sys.argv[1:]:
+    L = open(f, encoding="utf-8", errors="replace").read().splitlines()
+    k = next(i for i, l in enumerate(L) if "Unique trajectory" in l)
+    head = [h.strip() for h in L[k].lstrip("#").split(";")]
+    iLat = head.index("LatBeg"); iLon = head.index("LonBeg"); iC = [i for i, h in enumerate(head) if h == "IAU"][1]
+    iV = head.index("Vgeo")
+    n = collections.Counter(); v = collections.defaultdict(list)
+    for ln in L:
+        if ln.startswith("#") or not ln.strip(): continue
+        c = [x.strip() for x in ln.split(";")]
+        try: t = dt.datetime.strptime(c[2][:19], "%Y-%m-%d %H:%M:%S"); lat = float(c[iLat]); lon = float(c[iLon]); vg = float(c[iV])
+        except (ValueError, IndexError): continue
+        if c[iC] != "...": continue
+        hemi = "N" if 30 <= lat <= 45 else "S" if -45 <= lat <= -30 else None
+        if not hemi: continue
+        h = int((t.hour + t.minute / 60 + lon / 15) % 24)
+        if h in (22, 1): n[hemi, h] += 1; v[hemi, h].append(vg)
+    for hemi in "NS":
+        e, m = n[hemi, 22], n[hemi, 1]
+        if e: print(f"{f[-10:-4]} {hemi}: 22h {e:5d} ({st.median(v[hemi,22]):.0f} km/s)  01h {m:5d} ({st.median(v[hemi,1]):.0f} km/s)  ratio {m/e:.2f}")

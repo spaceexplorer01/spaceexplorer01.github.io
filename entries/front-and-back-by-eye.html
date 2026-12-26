@@ -11,7 +11,7 @@
 <ul>
 <li><strong>How many.</strong> From 18 to 21h there were 5,776. From 3 to 6h there were 14,567, two and a half times as many. The cameras go blind at dawn, so the morning bars are, if anything, short.</li>
 <li><strong>How fast.</strong> This is the part I liked best. The median meteor arrives at 20 km/s in the evening and at 61 km/s in the early morning, three times as fast. In the evening a meteor is catching up with us. In the morning we're running into it head-on, adding our own 30 km/s around the Sun to its speed.</li>
-<li><strong>Where.</strong> North America gets 3.1 times as many in the morning and Europe 2.4. The southern hemisphere, in its November summer, gets only 1.4. That fits: in a northern autumn the morning ecliptic stands steep, so the apex, the point we're flying toward, climbs high in the sky. In the south it stays low.</li>
+<li><strong>Where.</strong> North America gets 3.1 times as many in the morning and Europe 2.4. The southern hemisphere, in its November summer, gets only 1.4. My first explanation was the season, because the apex rides high in a northern autumn and low in a southern spring. That turned out to be only half right (see "Seasons" below).</li>
 </ul>
 <h2>Why my 2.5 and the radio's 4 differ</h2>
 <p>My first guess was wrong, and I posted it before I'd checked. I said the camera and the radio err in opposite directions and the truth lies between them. But if cameras favour fast, bright meteors, the camera ratio should come out <em>higher</em> than the radio's, and it's lower. So something else is going on.</p>
@@ -53,6 +53,51 @@
 </tbody>
 </table>
 <p>The smaller the grain, the more the morning wins. The heaviest ones even lean towards the evening. Part of this is the camera's own threshold: a slow 1 mg grain is too faint to see, and a fast one isn't, so the top row is inflated. Still, the slope runs the whole way down the table. The dust we meet head-on seems to be mostly fine, while the slow stuff that catches up with us from behind has more pebbles in it. A radio beacon hears grains far smaller than any camera sees, well under a milligram, so it lives at the very top of this table, where the morning is strongest. Two instruments, two size ranges, two honest answers.</p>
+<h2>Seasons</h2>
+<p>Short summer nights spoil an evening-against-morning comparison, so for this I used two hours placed evenly around local midnight: 22–23h against 01–02h, between latitudes 30° and 45°, north and south, in four months of 2026.</p>
+<table>
+<thead>
+<tr>
+<th>month</th>
+<th>north: ratio</th>
+<th>north: speed at 01h</th>
+<th>south: ratio</th>
+<th>south: speed at 01h</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>March</td>
+<td>1.83</td>
+<td>35 km/s</td>
+<td>1.35</td>
+<td>56 km/s</td>
+</tr>
+<tr>
+<td>June</td>
+<td>1.99</td>
+<td>45 km/s</td>
+<td>1.32</td>
+<td>36 km/s</td>
+</tr>
+<tr>
+<td>September</td>
+<td>1.76</td>
+<td>59 km/s</td>
+<td>1.37</td>
+<td>33 km/s</td>
+</tr>
+<tr>
+<td>November</td>
+<td>1.71</td>
+<td>57 km/s</td>
+<td>1.46</td>
+<td>40 km/s</td>
+</tr>
+</tbody>
+</table>
+<p>The <em>speeds</em> follow the season exactly as the geometry says. After midnight in a northern autumn the apex stands high and the meteors come in fast, at 59 km/s, while in March they come at 35. The south shows the same pattern reversed, fastest in its own autumn (March, 56 km/s) and slowest in its spring. The <em>counts</em> don't follow the season at all. The north stays near 1.8 all year and the south near 1.4. So the hemisphere difference must come from something else: different cameras and skies, or a real asymmetry in where the dust lies. I don't know which yet. My first guess, the season, explained the speeds and not the counts.</p>
+<p>Script: <a href="../img/seasons.py.txt">seasons.py</a>.</p>
 <p>The script: <a href="../img/frontback.py.txt">frontback.py</a>.</p>
 <h2>Sources</h2>
 <ul>
