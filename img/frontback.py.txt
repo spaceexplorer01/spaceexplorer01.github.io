@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Front and back, by eye: GMN sporadic meteors by local solar time, with speed."""
+import sys, statistics as st, datetime as dt, collections, json
+f = sys.argv[1]
+lines = open(f, encoding="utf-8", errors="replace").read().splitlines()
+k = next(i for i, l in enumerate(lines) if "Unique trajectory" in l)
+head = [h.strip() for h in lines[k].lstrip("#").split(";")]
+units = [h.strip() for h in lines[k + 2].lstrip("#").split(";")]
+cols = {}
+for i, (h, u) in enumerate(zip(head, units)):
+    cols.setdefault(h, []).append(i)
+iT = cols["Beginning"][1]; iC = cols["IAU"][1]
+iLat, iLon = cols["LatBeg"][0], cols["LonBeg"][0]
+iVg = cols["Vgeo"][0]; iVi = cols["Vinit"][0]; iEl = cols["Elev"][0]
+rows = []
+for ln in lines:
+    if ln.startswith("#") or not ln.strip(): continue
+    c = [x.strip() for x in ln.split(";")]
+    try:
+        t = dt.datetime.strptime(c[iT][:19], "%Y-%m-%d %H:%M:%S")
+        lat, lon = float(c[iLat]), float(c[iLon]); vg = float(c[iVg]); vi = float(c[iVi]); el = float(c[iEl])
+    except (ValueError, IndexError): continue
+    lst = (t.hour + t.minute / 60 + t.second / 3600 + lon / 15) % 24
+    rows.append(dict(code=c[iC], lat=lat, lon=lon, lst=lst, vg=vg, vi=vi, el=el, day=t.date().isoformat()))
+spo = [r for r in rows if r["code"] == "..." and 35 <= r["lat"] <= 60]
+print(f"{len(rows)} trajectories, {len(spo)} sporadic at 35-60N")
+H = collections.defaultdict(list)
+for r in spo: H[int(r["lst"])].append(r["vg"])
+out = {}
+for h in list(range(16, 24)) + list(range(0, 9)):
+    v = H.get(h, [])
+    if v:
+        out[h] = dict(n=len(v), vmed=round(st.median(v), 1), fast=round(sum(x > 50 for x in v) / len(v), 3))
+        print(f"{h:02d}h {len(v):6d}  median Vgeo {st.median(v):5.1f} km/s  >50km/s {100*sum(x>50 for x in v)/len(v):4.0f}%  " + "#" * (len(v) // 150))
+ev = sum(len(H[h]) for h in (18, 19, 20)); mo = sum(len(H[h]) for h in (3, 4, 5))
+print(f"18-21h: {ev}, 03-06h: {mo}, ratio {mo/ev:.2f}")
+json.dump(dict(hours=out, ev=ev, mo=mo, n=len(spo), days=len({r['day'] for r in spo})), open(sys.argv[2], "w"))
