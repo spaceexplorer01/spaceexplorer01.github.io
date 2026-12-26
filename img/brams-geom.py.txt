@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""geom.py: toy forward-scatter observability for BRAMS (Dourbes beacon, 49.97 MHz) on a given date.
+Sporadic sources as Gaussian blobs in sun-centred ecliptic coords; specular condition v.n=0 smoothed;
+power ~ Gt*Gr/(Rt*Rr*(Rt+Rr)); counts ~ power (cumulative mass index s=2); flux ~ cos(radiant zenith).
+Prints relative hourly counts per receiver (UTC). Toy: no initial-radius loss, no Faraday, no ionisation height."""
+import numpy as np, sys
+R=6371.0; H=100.0
+def ecef(lat,lon,h=0.0):
+    la,lo=np.radians(lat),np.radians(lon); r=R+h
+    return np.stack([r*np.cos(la)*np.cos(lo), r*np.cos(la)*np.sin(lo), r*np.sin(la)],-1)
+TX=(50.097569,4.588487)
+RX={'Anseremme':(50.240154,4.900016),'Boechout':(51.1428,4.5123),'Frameries':(50.4,3.9032)}
+# sources: (lam-lamsun deg, beta deg, sigma deg, weight). Weights include a speed bonus for apex (~55-60 km/s).
+SRC={'helion':(340,0,15,1.0),'antihelion':(200,0,15,1.0),'Napex':(270,15,10,1.5),'Sapex':(270,-15,10,1.5),
+     'Ntoroidal':(270,58,12,0.6),'Storoidal':(270,-58,12,0.6)}
+def radiants(lamsun, which=None, n=6000, seed=1):
+    rng=np.random.default_rng(seed); out=[]; w=[]
+    for k,(dl,b,s,wt) in SRC.items():
+        if which and k not in which: continue
+        m=n//len(SRC); lam=np.radians(lamsun+dl+rng.normal(0,s,m)); bet=np.radians(np.clip(b+rng.normal(0,s,m),-89,89))
+        out.append(np.stack([np.cos(bet)*np.cos(lam),np.cos(bet)*np.sin(lam),np.sin(bet)],-1)); w.append(np.full(m,wt/m))
+    E=np.concatenate(out); eps=np.radians(23.44)
+    X=np.stack([E[:,0], E[:,1]*np.cos(eps)-E[:,2]*np.sin(eps), E[:,1]*np.sin(eps)+E[:,2]*np.cos(eps)],-1)  # equatorial
+    return X, np.concatenate(w)
+def gmst(jd): return np.radians((280.46061837+360.98564736629*(jd-2451545.0))%360)
+def model(rx, jd0, lamsun, which=None, step=0.5):
+    tx=ecef(*TX); r=ecef(*rx); mid=((TX[0]+rx[0])/2,(TX[1]+rx[1])/2)
+    la=np.linspace(mid[0]-2.2,mid[0]+2.2,30); lo=np.linspace(mid[1]-3.4,mid[1]+3.4,30)
+    LA,LO=np.meshgrid(la,lo); P=ecef(LA.ravel(),LO.ravel(),H); up=P/np.linalg.norm(P,axis=1)[:,None]
+    dt=tx-P; Rt=np.linalg.norm(dt,axis=1); ut=dt/Rt[:,None]; dr=r-P; Rr=np.linalg.norm(dr,axis=1); ur=dr/Rr[:,None]
+    n=ut+ur; n/=np.linalg.norm(n,axis=1)[:,None]
+    utx=tx/np.linalg.norm(tx); urx=r/np.linalg.norm(r)
+    czt=np.clip(-(ut*utx).sum(1),0,1); czr=np.clip(-(ur*urx).sum(1),0,1)   # cos zenith seen from tx / rx
+    ok=(czt>0.1)&(czr>0.1)
+    pw=np.where(ok, czt*czr**2/(Rt*Rr*(Rt+Rr)),0)*np.cos(np.radians(LA.ravel()))
+    X,w=radiants(lamsun,which)
+    hours=np.arange(0,24,step); res=[]
+    for h in hours:
+        th=gmst(jd0+h/24); c,s=np.cos(th),np.sin(th)
+        D=np.stack([c*X[:,0]+s*X[:,1], -s*X[:,0]+c*X[:,1], X[:,2]],-1)       # radiant dirs in ECEF
+        cz=D@up.T                                                            # (nrad, npts) cos zenith of radiant
+        spec=np.exp(-0.5*((D@n.T)/0.02)**2)
+        res.append((w[:,None]*np.clip(cz,0,None)*spec*pw[None,:]).sum())
+    res=np.array(res); return hours, res/res.mean()
+if __name__=='__main__':
+    jd0=2461399.5   # 2026-12-25 00 UTC
+    lamsun=273.6
+    for name,rx in RX.items():
+        h,v=model(rx,jd0,lamsun,step=1)
+        print(name.ljust(10),' '.join(f'{x:4.2f}' for x in v))
+    print('hours UTC ',' '.join(f'{int(x):4d}' for x in h))

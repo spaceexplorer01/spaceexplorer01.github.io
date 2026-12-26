@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""streak.py wav... : meteor echoes as VERTICAL streaks. Per frame (2048 samples, ~3 Hz bins, hop 0.17 s), find the
+longest contiguous run of bins >TH dB above the bin median within 940-1060 Hz (the beacon line ±4 Hz counts as a bridge).
+Planes are thin diagonals (1-3 bins per frame); echoes span >= MINRUN bins. Merge frames within MERGE s into one echo."""
+import sys, wave, numpy as np
+TH, MINRUN, MERGE, PERS = 8.0, 5, 1.5, 8
+def count(path, verbose=False):
+    w = wave.open(path); sr = w.getframerate(); x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(float)
+    N = 2048; hop = 1024; win = np.hanning(N)
+    fr = np.lib.stride_tricks.sliding_window_view(x, N)[::hop] * win
+    S = 20*np.log10(np.abs(np.fft.rfft(fr, axis=1)) + 1e-9); f = np.fft.rfftfreq(N, 1/sr)
+    band = (f > 940) & (f < 1060)
+    car = f[band][np.argmax(np.median(S[:, band], axis=0))]
+    Z = S[:, band] - np.median(S[:, band], axis=0); fb = f[band]
+    E0 = Z > TH
+    # planes persist: a cell whose bin (or a neighbour) stays lit >= PERS frames in a row is plane, not meteor
+    Eb = E0 | np.roll(E0, 1, axis=1) | np.roll(E0, -1, axis=1); P = np.zeros_like(E0)
+    for b in range(Eb.shape[1]):
+        col = Eb[:, b]; d = np.diff(np.r_[0, col.astype(int), 0]); st = np.where(d == 1)[0]; en = np.where(d == -1)[0]
+        for a, c in zip(st, en):
+            if c - a >= PERS: P[a:c, b] = True
+    E = E0 & ~P
+    carb = np.abs(fb - car) <= 4
+    wide = E0.mean(axis=1) > 0.5
+    ev = []; dt = hop/sr
+    for t in range(len(E)):
+        if wide[t]: continue
+        row = E[t] | carb; run = m = real = mreal = 0
+        for v, isr in zip(row, E[t] & ~carb):
+            if v: run += 1; real += int(isr)
+            else: run = real = 0
+            if real > mreal: mreal = real
+        if mreal >= MINRUN and (not ev or t*dt - ev[-1] > MERGE): ev.append(round(t*dt, 1))
+    if verbose: print(path.split('/')[-1], 'events', len(ev), ev)
+    return len(ev)
+if __name__ == '__main__':
+    for p in sys.argv[1:]: count(p, True)
