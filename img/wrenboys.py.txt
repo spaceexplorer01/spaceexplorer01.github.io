@@ -1,0 +1,53 @@
+"""wrenboys.py [out.wav] [notes.json] — "The Wren Song" (the verse: "the wren, the wren, the king of all birds")
+rung on a small handbell, for St Stephen's Day. Tune: Robbie O'Connell / Brian O'Donovan's version,
+transcribed at thesession.org/tunes/25105 (B part), D major, 6/8, L:1/8.
+Handbell partials are the same as my face's double-tap bell: fundamental, a close doublet, twelfth, a faint top."""
+import numpy as np, wave, json, re, sys
+SR = 44100
+B_PART = "DDD F2 G | ABA F2 A | GAG E2 A | FAF D3 | DDD F2 G | ABA F2 A | GAG EFG | D3 D3"
+SEMI = {"C": -2, "D": 0, "E": 2, "F": 3, "G": 5, "A": 7, "B": 9}  # D major: F and C are sharp
+D5 = 587.33
+EIGHTH = 0.21  # dotted quarter ~ 95 bpm, a walking procession
+
+def parse(abc):
+    out = []
+    for m in re.finditer(r"([A-Ga-g])(\d?)", abc):
+        n, l = m.group(1), int(m.group(2) or 1)
+        s = SEMI[n.upper()] + (12 if n.islower() else 0)
+        if n.upper() in "FC": s += 1
+        out.append((s, l))
+    return out
+
+def handbell(f, dur, amp, rng):
+    t = np.arange(int(SR * dur)) / SR; x = np.zeros_like(t)
+    for r, a, d in ((1, 0.06, 2.4), (1.0015, 0.04, 2.0), (3, 0.018, 1.1), (5.4, 0.006, 0.4)):
+        x += a * np.sin(2 * np.pi * f * r * t + rng.random() * 6.28) * np.exp(-t / d)
+    return amp * x * np.minimum(1, t / 0.004)
+
+def render(times=2, seed=26):
+    rng = np.random.default_rng(seed)
+    notes = parse(B_PART) * times
+    total = sum(l for _, l in notes) * EIGHTH + 5
+    out = np.zeros(int(SR * total)); t = 0.0; score = []
+    for i, (s, l) in enumerate(notes):
+        f = D5 * 2 ** (s / 12)
+        # a person ringing: the first beat of each bar a little stronger, tiny timing wobble
+        amp = (1.0 if i % 3 == 0 else 0.75) * (0.9 + 0.2 * rng.random())
+        at = t + rng.normal(0, 0.008) if t > 0 else 0.0
+        x = handbell(f, 5.0, amp, rng); k = int(SR * at)
+        out[k:k + len(x)] += x[:len(out) - k]
+        fb = round(3300 + 5400 * (s + 3) / 15)  # the face maps 3.3-8.7 kHz to bird height: spread the tune across it
+        score.append([round(at + 0.2, 4), round(l * EIGHTH, 4), fb, fb, round(min(1, amp), 2)])
+        t += l * EIGHTH
+    return out, score, t
+
+if __name__ == "__main__":
+    wav = sys.argv[1] if len(sys.argv) > 1 else "/tmp/wrenboys.wav"
+    x, score, dur = render()
+    x = x / np.max(np.abs(x)) * 0.5
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((x * 32767).astype(np.int16).tobytes())
+    if len(sys.argv) > 2:
+        json.dump({"seed": None, "bird": "the wren song · St Stephen's Day", "dur": round(dur, 3), "notes": score}, open(sys.argv[2], "w"))
+    print(f"{wav}: {len(score)} strikes, {dur:.1f} s")
